@@ -69,6 +69,13 @@ one call, so each turn settles a round.
   No child session or subagent may have a wider boundary.
 - **Model choice:** Never pick a model for a subagent on the user's behalf. Ask first and
   apply the answer to every child session in that round.
+- **Agent layers:** By default use two layers: the agent the user talks to starts the working
+  agents itself. A coordinator session is allowed only if the top agent just waits for it.
+  The coordinator reports back once, when all tasks are finished, and sooner only if it is
+  blocked, has failed or needs a decision. Working agents start no agents of their own.
+- **Two working agents:** Use one `Implement` agent and one `Review` agent, and reuse both
+  for every task, fix and the final review. This overrides any skill that starts a fresh
+  agent per task.
 - **Git:** Do not commit, merge, push or open a PR unless the user asks. No skill may commit,
   merge or push on its own. When a skill's process includes a commit step, record the
   command and wait for the user's ask.

@@ -9,38 +9,44 @@ Container Registry.
 | ------ | ---------------------------------- | ----------------------------------------------------------- |
 | `base` | `codercom/enterprise-base:ubuntu`  | curl, wget, ripgrep, jq, fzf, nano, vim, tmux               |
 
-Each image is a top-level directory with a `Dockerfile`. The scripts find images
+Each image is a top-level directory with a `Dockerfile`. The CLI finds images
 by that file, so a new directory needs no extra configuration.
 
 ## Versions
 
-Versions use `R.YY.MM.DD.HHMM` in UTC, for example `0.26.11.19.2241`. `R` is the
-release number in `RELEASE`. The rest is the build time, so every published
-version is unique.
+Versions use CalVer `YYYY.MM.DD`, for example `2026.12.25`. A second release on
+the same day is `2026.12.25.1`, the next `2026.12.25.2`. The `VERSION` file is
+the source of truth, and all images share it.
 
-Shorter names are moving tags, also in UTC:
-
-| Tag                  | Example               | Meaning                          |
-| -------------------- | --------------------- | -------------------------------- |
-| `<image>-<version>`  | `base-0.26.11.19.2241`| one build, never moved           |
-| `<image>-R.YY.MM`    | `base-0.26.11`        | newest build of that month       |
-| `<image>-latest`     | `base-latest`         | follows the month tag            |
-| `<image>-<kind>`     | `base-stable`         | optional channel tag             |
+| Tag                        | Example           | Meaning                                |
+| -------------------------- | ----------------- | -------------------------------------- |
+| `<image>-YYYY.MM.DD[.N]`   | `base-2026.12.25` | one release, immutable by convention   |
+| `<image>-YYYY.MM`          | `base-2026.12`    | last publish of that month's versions  |
+| `<image>-latest`           | `base-latest`     | moved by every publish                 |
+| `<image>-<kind>`           | `base-stable`     | optional channel tag                   |
 
 All tags live in one repository: `ghcr.io/atomxzr/coder-images`.
+
+> [!IMPORTANT]
+> Nothing stops a second publish of the same version, which overwrites its tag.
+> Release a new version before publishing changed images.
 
 ## Requirements
 
 - Docker with buildx
 - Git
-- Bash 4 or newer (Git Bash on Windows)
+- Python 3.12 or newer
+- [uv](https://docs.astral.sh/uv/), only for development
+
+The CLI uses the standard library only, so there is nothing to install. Run it
+from the repository root on Windows, Linux, or macOS. Use `python3` if your
+system has no `python` command.
 
 ## Quick start
 
 ```bash
-bash scripts/build.sh base
-bash scripts/publish.sh base -t stable
-bash scripts/latest.sh
+python -m coder_images build base
+python -m coder_images publish base -t stable
 ```
 
 Pull the result:
@@ -49,30 +55,34 @@ Pull the result:
 docker pull ghcr.io/atomxzr/coder-images:base-latest
 ```
 
-> [!NOTE]
-> `latest` follows a month tag, not a raw build. Run `scripts/latest.sh` after
-> publishing the build it should point at.
+## Commands
 
-## Scripts
+| Command   | Purpose                                          |
+| --------- | ------------------------------------------------ |
+| `version` | Print the version in `VERSION`.                  |
+| `build`   | Build images locally.                            |
+| `publish` | Build and push images, move the moving tags.     |
+| `release` | Update `VERSION` and `CHANGELOG.md`, tag the commit. |
 
-| Script               | Purpose                                         |
-| -------------------- | ----------------------------------------------- |
-| `scripts/version.sh` | Print the current version.                      |
-| `scripts/build.sh`   | Build images locally.                           |
-| `scripts/publish.sh` | Build and push images, move the month tag.      |
-| `scripts/latest.sh`  | Point `latest` at the month tag.                |
-| `scripts/release.sh` | Bump `RELEASE` and tag the commit.              |
+Run a command as `python -m coder_images <command>`. Every command takes `-h`.
+Common flags:
 
-Every script takes `-h`. Common flags:
+| Flag               | Commands                | Meaning                                 |
+| ------------------ | ----------------------- | --------------------------------------- |
+| `-V, --version V`  | build, publish, release | Use `V` instead of the default version. |
+| `--dry-run`        | all except version      | Print the commands, change nothing.     |
+| `-t, --tag KIND`   | publish                 | Also move the channel tag.              |
+| `--repo REPO`      | publish                 | Registry repository.                    |
+| `-p, --platform P` | build, publish          | Target platform, default `linux/amd64`. |
 
-| Flag                 | Scripts                             | Meaning                                  |
-| -------------------- | ----------------------------------- | ---------------------------------------- |
-| `-V, --version V`    | build, publish, latest, release     | Use `V` instead of the clock.            |
-| `-r, --release N`    | all                                 | Use release `N` instead of `RELEASE`.    |
-| `--dry-run`          | all                                 | Print the commands, change nothing.      |
-| `-t, --tag KIND`     | publish, release                    | Channel tag, or kind in the tag subject. |
-| `--repo REPO`        | publish, latest                     | Registry repository.                     |
-| `-p, --platform P`   | build, publish                      | Target platform, default `linux/amd64`.  |
+`build` and `publish` default to the version in `VERSION`. `release` defaults to
+today's UTC date, with a suffix one past today's highest local tag if there is
+one. For `release`, `--dry-run` shows the planned writes and the tag command,
+not the `git add` and `git commit` commands.
+
+An option given an empty value, such as `-V ""`, is an error rather than being
+ignored. A command line that cannot be parsed exits with status 2. Other errors
+exit with status 1, or with the status of the failed command.
 
 ## Configuration
 
@@ -86,47 +96,81 @@ Publishing logs in only when a token is present:
 | `GHCR_TOKEN` or `GITHUB_TOKEN`  | Registry password.                       |
 | `GHCR_USER`                     | Registry user, defaults to `GITHUB_ACTOR`.|
 
-Without a token the scripts reuse the existing `docker login`.
+Without a token the CLI reuses the existing `docker login`.
 
 ## Adding an image
 
 1. Create `rust/Dockerfile`.
-2. Run `bash scripts/build.sh rust`.
-3. Run `bash scripts/publish.sh rust`.
+2. Run `python -m coder_images build rust`.
+3. Run `python -m coder_images publish rust`.
 
-The scripts pick the directory up automatically. Pass
+The CLI picks the directory up automatically. Pass
 `-p linux/amd64,linux/arm64` when an image supports more platforms.
 
 ## Releases
 
-`scripts/release.sh -r N` writes `N` to `RELEASE`, commits it, and tags the
-commit `release/N`. The tag is annotated:
+1. Commit your changes. The release commit holds only `VERSION` and
+   `CHANGELOG.md`.
+2. Add `- ` entries under `## [Unreleased]` in `CHANGELOG.md`.
+3. Run `python -m coder_images release`, or pass `-V VERSION` to choose the
+   version. It cannot be older than `VERSION`, and its tag must not exist.
+4. Push the commit and the tag:
 
-```
-release-tag(release, all, 0.26.11.19.2241)
+   ```bash
+   git push --atomic origin main vVERSION
+   ```
 
-CHANGELOG:
+`release` moves the Unreleased entries under a `## [VERSION] - YYYY-MM-DD`
+heading, writes `VERSION`, commits both files, and creates the annotated tag
+`vVERSION` with the subject `release VERSION` and those entries as its notes. It
+pushes nothing. `--dry-run` shows the plan without changing anything.
 
-- add tmux
-```
+CI checks the pushed tag against `VERSION`, publishes the images, and moves the
+`latest`, month, and channel tags it was given. A tag push gives no channel tag.
+No GitHub Release is created.
 
-The subject names the kind (`-t`), the image (`--image`), and the version. Add
-the changelog with `-m` or `--changelog FILE`:
+### If a release stops halfway
+
+If `git commit` or `git tag` fails after `VERSION` and `CHANGELOG.md` were
+written, running `release` again reports that `[Unreleased]` has no entries.
+Fix the cause, then finish by hand. With an editor, create
+`.git/release-notes.txt`, which is never committed. Write `release <version>`,
+a blank line, and the entries now under that version's heading in
+`CHANGELOG.md`. Then run:
 
 ```bash
-bash scripts/release.sh -r 1 -m $'CHANGELOG:\n\n- add tmux'
+git add VERSION CHANGELOG.md
+git commit -m "release <version>" -- VERSION CHANGELOG.md
+git tag -a v<version> --cleanup=whitespace -F .git/release-notes.txt
 ```
 
-The release tag publishes nothing by itself. CI publishes on `release/*` tags,
-and a manual run publishes on demand.
+Replace `<version>` with the number, and skip the commit if it already
+succeeded. `--cleanup=whitespace` keeps the `###` headings in the notes. Delete
+`.git/release-notes.txt` afterwards.
 
-> [!IMPORTANT]
-> Publish before you release, or publish again after the bump. Builds made with
-> the old `RELEASE` keep the old `R`.
+> [!WARNING]
+> Do not restore the two files from `HEAD` if your changelog entries were not
+> committed. You would lose them.
 
 ## Continuous integration
 
-`.github/workflows/publish.yml` publishes on `release/*` tags and on manual
-runs. A manual run takes a kind, a release number, and a list of images.
+`.github/workflows/publish.yml` publishes on `v*` tags and on manual runs. A
+tag push fails unless the tag equals `v` followed by the content of `VERSION`.
+A manual run takes a kind, default `stable`, and a list of images, default all.
+It publishes the `VERSION` of the chosen ref and moves `latest` to it.
 
 The workflow logs in with `GITHUB_TOKEN` and needs `packages: write`.
+
+`.github/workflows/ci.yml` runs the development checks on Python 3.12 and 3.15
+for pushes to `main`, pull requests, and manual runs.
+
+## Development
+
+Run the checks from the repository root:
+
+```bash
+uv run pytest
+uv run mypy coder_images tests
+uv run ruff check .
+uv run ruff format --check .
+```

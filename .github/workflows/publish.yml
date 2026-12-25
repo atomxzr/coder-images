@@ -7,15 +7,12 @@ on:
         description: Extra moving tag (stable, nightly, ...)
         type: string
         default: stable
-      release:
-        description: Release number (defaults to RELEASE)
-        type: string
       images:
         description: Images to publish, space separated (defaults to all)
         type: string
   push:
     tags:
-      - "release/*"
+      - "v*"
 
 permissions:
   contents: read
@@ -27,16 +24,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Version
         id: version
-        env:
-          RELEASE: ${{ inputs.release }}
         run: |
-          args=()
-          if [[ -n $RELEASE ]]; then args+=(-r "$RELEASE"); fi
-          echo "value=$(bash scripts/version.sh "${args[@]}")" >>"$GITHUB_OUTPUT"
+          # Assign first so a failure stops the step instead of writing an empty value.
+          value=$(python -m coder_images version)
+          echo "value=$value" >>"$GITHUB_OUTPUT"
+
+      - name: Check the tag matches VERSION
+        if: github.event_name == 'push'
+        run: |
+          expected="v$(python -m coder_images version)"
+          if [[ $GITHUB_REF_NAME != "$expected" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match VERSION ($expected)" >&2
+            exit 1
+          fi
 
       - name: Publish
         env:
@@ -48,12 +56,4 @@ jobs:
           args=(-V "$VERSION")
           if [[ -n $KIND ]]; then args+=(-t "$KIND"); fi
           read -ra list <<<"$IMAGES" || true
-          bash scripts/publish.sh "${args[@]}" "${list[@]}"
-
-      - name: Latest
-        env:
-          VERSION: ${{ steps.version.outputs.value }}
-          IMAGES: ${{ inputs.images }}
-        run: |
-          read -ra list <<<"$IMAGES" || true
-          bash scripts/latest.sh -V "$VERSION" "${list[@]}"
+          python -m coder_images publish "${args[@]}" "${list[@]}"

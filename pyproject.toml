@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coder-images"
+version = "0.1.0"
+description = "Build, publish and release the Coder workspace images."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+coder-images = "coder_images.cli:main"
+
+[dependency-groups]
+dev = ["mypy>=1.15", "pytest>=8.4", "ruff>=0.11"]
+
+[tool.setuptools]
+packages = ["coder_images"]
+
+[tool.pytest.ini_options]
+addopts = "--basetemp=.pytest-tmp"
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100

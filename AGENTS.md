@@ -81,11 +81,13 @@ one call, so each turn settles a round.
 - **Repo rules win:** When a skill conflicts with `AGENTS.md` or project conventions, the
   repo wins. A skill that calls itself "MANDATORY" is using the vendor's framing, not a
   rule here.
-- **Quality gate:** This repository has no package manifest, test suite, linter, or
-  typecheck configuration. For changes to image definitions or scripts, the documented
-  local build check is `bash scripts/build.sh base`. For documentation-only changes, verify
-  the diff against the request, confirm only approved paths changed, and state explicitly
-  that no automated repository check applies.
+- **Quality gate:** From the repository root, run `uv run pytest`,
+  `uv run mypy coder_images tests`, `uv run ruff check .`, and
+  `uv run ruff format --check .`. For changes to image definitions or command behavior,
+  also run `uv run python -m coder_images build --dry-run base`. A real Docker build
+  needs Docker, network access, and explicit approval. For documentation-only changes,
+  verify the diff against the request, confirm only approved paths changed, and state
+  explicitly that no automated repository check applies.
 - **No false completion:** Before reporting work complete, re-read the full diff against
   the request, rerun the project's quality gate from the final tree, and state what you
   re-checked and what you could not verify. Hold any "done" claim to the command that
